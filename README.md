@@ -9,7 +9,7 @@ Add the dependency to your consumer chart's `Chart.yaml`.
 ```yaml
 dependencies:
   - name: common
-    version: 1.1.0
+    version: 1.0.0
     repository: http://charts.ethalium.eu
 ```
 
