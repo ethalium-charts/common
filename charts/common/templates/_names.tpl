@@ -1,78 +1,49 @@
 {{/*
-    -----------------------------------------------------------------------------------
-
-    ------ DESCRIPTION ------
-    Returns the name of the chart. If .Values.nameOverride is used, that name will be returned.
-
-    ------ USAGE ------
-    {{ include "common.name" . }}
-
-    -----------------------------------------------------------------------------------
+Return the chart name with the optional nameOverride.
+Usage: include "common.name" .
 */}}
-{{- define "common.name" }}
-    {{- $value := default .Chart.Name .Values.nameOverride }}
-    {{- include "common.mixins.create-name" $value }}
-{{- end }}
-
-
+{{- define "common.name" -}}
+    {{- include "common.mixins.create-name" (default .Chart.Name .Values.nameOverride) -}}
+{{- end -}}
 
 {{/*
-    -----------------------------------------------------------------------------------
-
-    ------ DESCRIPTION ------
-    Create a default fully qualified app name.
-    If the release name contains the chart name, it will be used as a fullname.
-
-    ------ USAGE ------
-    {{ include "common.fullname" . }}
-
-    -----------------------------------------------------------------------------------
+Return fullnameOverride or the release name combined with the chart name.
+Reuse the release name when it already contains the chart name.
+Usage: include "common.fullname" .
 */}}
-{{- define "common.fullname" }}
-    {{- $fullname := "" }}
-    {{- if .Values.fullnameOverride }}
-        {{- $fullname = .Values.fullnameOverride }}
-    {{- else }}
-        {{- $name := include "common.name" . }}
-        {{- if contains $name .Release.Name }}
-            {{- $fullname = .Release.Name }}
-        {{- else }}
-            {{- $fullname = list .Release.Name $name }}
-        {{- end }}
-    {{- end }}
-    {{- include "common.mixins.create-name" $fullname }}
-{{- end }}
-
-
+{{- define "common.fullname" -}}
+    {{- if .Values.fullnameOverride -}}
+        {{- include "common.mixins.create-name" .Values.fullnameOverride -}}
+    {{- else -}}
+        {{- $name := include "common.name" . -}}
+        {{- if contains $name .Release.Name -}}
+            {{- include "common.mixins.create-name" .Release.Name -}}
+        {{- else -}}
+            {{- include "common.mixins.create-name" (list .Release.Name $name) -}}
+        {{- end -}}
+    {{- end -}}
+{{- end -}}
 
 {{/*
-    -----------------------------------------------------------------------------------
-
-    ------ DESCRIPTION ------
-    Returns the namespace of the release. If .Values.namespaceOverride is used, that namespace will be returned.
-
-    ------ USAGE ------
-    {{ include "common.namespace" . }}
-
-    -----------------------------------------------------------------------------------
+Return the chart name and version as a Kubernetes label value.
+Usage: include "common.chart" .
 */}}
-{{- define "common.namespace" }}
-    {{- default .Release.Namespace .Values.namespaceOverride }}
-{{- end }}
-
-
+{{- define "common.chart" -}}
+    {{- printf "%s-%s" .Chart.Name (.Chart.Version | replace "+" "_") | trunc 63 | trimAll "._-" -}}
+{{- end -}}
 
 {{/*
-    -----------------------------------------------------------------------------------
-
-    ------ DESCRIPTION ------
-    Returns the cluster domain. Will return "cluster.local" if .Values.clusterDomain is empty or not set.
-
-    ------ USAGE ------
-    {{ include "common.clusterDomain" . }}
-
-    -----------------------------------------------------------------------------------
+Return namespaceOverride or the release namespace.
+Usage: include "common.namespace" .
 */}}
-{{- define "common.clusterDomain" }}
-    {{- default "cluster.local" .Values.clusterDomain }}
-{{- end }}
+{{- define "common.namespace" -}}
+    {{- default .Release.Namespace .Values.namespaceOverride -}}
+{{- end -}}
+
+{{/*
+Return the configured DNS cluster domain or cluster.local.
+Usage: include "common.clusterDomain" .
+*/}}
+{{- define "common.clusterDomain" -}}
+    {{- default "cluster.local" .Values.clusterDomain -}}
+{{- end -}}

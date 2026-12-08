@@ -1,20 +1,12 @@
 {{/*
-    -----------------------------------------------------------------------------------
-
-    ------ DESCRIPTION ------
-    Mixin to create a name for a resource.
-    The provided name will be truncated at 63 chars, because some Kubernetes name fields are limited to this (by the DNS naming spec).
-
-    ------ USAGE ------
-    {{ include "common.mixins.create-name" "<name>" }}
-    {{ include "common.mixins.create-name" (list "<part>" "<part>") }}
-    
-    -----------------------------------------------------------------------------------
+Join name parts with hyphens and truncate to the 63-character DNS label limit.
+Usage: include "common.mixins.create-name" "my-app"
+       include "common.mixins.create-name" (list "my-app" "worker")
 */}}
-{{- define "common.mixins.create-name" }}
-    {{- if kindIs "slice" . }}
-        {{- (join "-" .) | trunc 63 | trimSuffix "-" }}
-    {{- else if kindIs "string" .}}
-        {{- . | trunc 63 | trimSuffix "-" }}
-    {{- end }}
-{{- end }}
+{{- define "common.mixins.create-name" -}}
+    {{- if kindIs "slice" . -}}
+        {{- join "-" . | trunc 63 | trimAll "-" -}}
+    {{- else if kindIs "string" . -}}
+        {{- trunc 63 . | trimAll "-" -}}
+    {{- end -}}
+{{- end -}}

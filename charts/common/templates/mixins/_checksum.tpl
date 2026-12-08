@@ -1,41 +1,23 @@
 {{/*
-    -----------------------------------------------------------------------------------
-
-    ------ DESCRIPTION ------
-    Mixin to generate a checksum from a template.
-
-    ------ USAGE ------
-    {{ include "common.mixins.template.checksum" (list . "/configmap.yaml") }}
-
-    ------ OUTPUT ------
-    <sha512>
-    
-    -----------------------------------------------------------------------------------
+Return the SHA-256 checksum of a rendered template in the calling chart.
+Usage: include "common.mixins.template.checksum" (list $ "/configmap.yaml")
 */}}
-{{- define "common.mixins.template.checksum" }}
-    {{- $root := index . 0 }}
-    {{- $template := index . 1 }}
-    {{- include (print $root.Template.BasePath $template) $root | sha256sum }}
-{{- end }}
-
-
+{{- define "common.mixins.template.checksum" -}}
+    {{- $root := index . 0 -}}
+    {{- $template := trimPrefix "/" (index . 1) -}}
+    {{- include (printf "%s/%s" $root.Template.BasePath $template) $root | sha256sum -}}
+{{- end -}}
 
 {{/*
-    -----------------------------------------------------------------------------------
-
-    ------ DESCRIPTION ------
-    Mixin to generate a checksum from a template.
-
-    ------ USAGE ------
-    {{ include "common.mixins.template.checksum.map" (list . "/configmap.yaml") }}
-
-    ------ OUTPUT ------
-    checksum/<path>: <sha256>
-    
-    -----------------------------------------------------------------------------------
+Return a checksum annotation map for a rendered template in the calling chart.
+Usage: include "common.mixins.template.checksum.map" (list $ "/configmap.yaml")
 */}}
-{{- define "common.mixins.template.checksum.map" }}
-    {{- $root := index . 0 }}
-    {{- $template := index . 1 }}
-    {{- (dict (join "" (list "helm.sh/checksum" ($template | replace "/" "_" | replace "." "-"))) (include "common.mixins.template.checksum" .)) | toYaml }}
-{{- end }}
+{{- define "common.mixins.template.checksum.map" -}}
+    {{- $template := printf "/%s" (trimPrefix "/" (index . 1)) -}}
+    {{- $key := printf "checksum%s" ($template | replace "/" "_" | replace "." "-") -}}
+    {{- $key = regexReplaceAll "[^A-Za-z0-9_-]" $key "_" | trimAll "_-" -}}
+    {{- if gt (len $key) 63 -}}
+        {{- $key = printf "%s-%s" (trunc 50 $key) (sha256sum $template | trunc 12) -}}
+    {{- end -}}
+    {{- dict (printf "helm.sh/%s" $key) (include "common.mixins.template.checksum" .) | toYaml -}}
+{{- end -}}

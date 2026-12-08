@@ -1,19 +1,10 @@
 {{/*
-    -----------------------------------------------------------------------------------
-
-    ------ DESCRIPTION ------
-    Returns the common annotations that have been defined. Merges the labels from:
-    - .Values.global.commonAnnotations
-    - .Values.commonAnnotations
-
-    ------ USAGE ------
-    {{ include "common.annotations" . }}
-
-    -----------------------------------------------------------------------------------
+Render and merge global, chart and optional resource annotations in that order.
+Usage: include "common.annotations" .
+       include "common.annotations" (dict "context" $ "extra" .Values.podAnnotations)
 */}}
-{{- define "common.annotations" }}
-    {{- $commonAnnotationsGlobal := (default dict .Values.global.commonAnnotations) }}
-    {{- $commonAnnotations := (default dict .Values.commonAnnotations) }}
-
-    {{- ((include "common.mixins.merge-map" (list $commonAnnotationsGlobal $commonAnnotations))) }}
-{{- end }}
+{{- define "common.annotations" -}}
+    {{- $context := default . .context -}}
+    {{- $global := default dict $context.Values.global -}}
+    {{- include "common.mixins.metadata.merge" (dict "context" $context "sources" (list $global.commonAnnotations $context.Values.commonAnnotations .extra)) -}}
+{{- end -}}

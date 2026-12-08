@@ -1,42 +1,191 @@
 # Ethalium Common Library Chart
 
-A [Helm Library Chart](https://helm.sh/docs/topics/library_charts/#helm) for grouping common logic between Ethalium charts.
+Shared [Helm library chart](https://helm.sh/docs/topics/library_charts/) helpers for Ethalium charts. Requires Helm 3.8 or later. Consumer charts target Kubernetes 1.23 or later.
 
+## Installation
 
-## TL;DR
+Add the dependency to your consumer chart's `Chart.yaml`.
 
 ```yaml
 dependencies:
   - name: common
-    version: x.x.x
+    version: 1.1.0
     repository: http://charts.ethalium.eu
 ```
 
+For a local checkout, set `repository` to a `file://` URL relative to the consumer chart. For example, use `file://../common/charts/common` if the consumer chart is beside the `common` repository checkout.
+
+Run these commands from the consumer chart directory to resolve the dependency and preview the manifests.
+
 ```bash
 helm dependency update
+helm template demo .
 ```
+
+## Labels and annotations
+
+Each source is rendered with the consumer chart's root context before it is merged. A source may be a map with templates in keys and scalar values or a YAML string containing template expressions. Values are emitted as strings, including numbers, booleans and empty strings.
+
+| Priority | Labels | Annotations |
+| --- | --- | --- |
+| 1 (lowest) | `common.labels.defaults` | |
+| 2 | `global.commonLabels` | `global.commonAnnotations` |
+| 3 | `commonLabels` | `commonAnnotations` |
+| 4 (highest) | Resource labels passed as `extra` | Resource annotations passed as `extra` |
+
+The highest-priority source wins when two keys become identical after rendering. This includes an explicit empty string.
+
+### Example values.yaml
+
+```yaml
+global:
+  commonLabels:
+    '{{ printf "%s/tier" "example.com" }}': shared
+  commonAnnotations:
+    example.com/team: platform
+commonLabels:
+  example.com/tier: application
+commonAnnotations: |
+  example.com/release: {{ .Release.Name | quote }}
+podLabels:
+  example.com/component: '{{ .Chart.Name }}'
+podAnnotations:
+  example.com/team: applications
+```
+
+With `helm template demo .`, the chart labels contain `example.com/tier: application` because both sources render to the same key. Annotations contain `example.com/release: demo`. A Pod that passes `podAnnotations` as `extra` gets `example.com/team: applications`.
+
+### Example ConfigMap
+
+Save this as `templates/configmap.yaml` in the consumer chart.
 
 ```yaml
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: {{ include "common.fullname" . }}
-  namespace: {{ include "common.namespace" }}
+  namespace: {{ include "common.namespace" . }}
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+  {{- with (include "common.annotations" .) }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
 data:
-  foo: "bar"
+  LOG_LEVEL: {{ .Values.logLevel | default "info" | quote }}
 ```
 
-## Introduction
+## Deployment example
 
-This chart provides a common template helpers which can be used to develop new charts using [Helm](https://helm.sh) package manager.
+Add the following to the example `values.yaml`. Replace the example image repository with your own. The example uses the namespace's default ServiceAccount. To use an existing account, set `serviceAccount.name`. If your chart creates an account, set `serviceAccount.create: true` and use the same name helper in the ServiceAccount manifest.
 
-## Prerequisites
+```yaml
+image:
+  registry: registry.example.com
+  repository: apps/demo
+  tag: "1.2.3"
+serviceAccount:
+  create: false
+```
 
-- Kubernetes 1.23+
-- Helm 3.8.0+
+Save the Deployment as `templates/deployment.yaml`. Pass `$` as `context` when calling a helper from inside a `with` or `range`.
 
-## Parameters
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "common.fullname" . }}
+  namespace: {{ include "common.namespace" . }}
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "common.labels.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "common.labels" (dict "context" $ "extra" .Values.podLabels) | nindent 8 }}
+      {{- with (include "common.annotations" (dict "context" $ "extra" .Values.podAnnotations)) }}
+      annotations:
+        {{- . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "common.serviceAccountName" . | quote }}
+      {{- with (include "common.images.pullSecrets" (dict "images" (list .Values.image) "context" $)) }}
+      imagePullSecrets:
+        {{- . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: app
+          image: {{ include "common.images.image" (dict "image" .Values.image "context" $) | quote }}
+```
 
-The following table lists the helpers available in the library which are scoped in different sections.
+Keep `app.kubernetes.io/name` and `app.kubernetes.io/instance` consistent between workload selectors and Pod labels when using `common.labels.selector`. The instance label uses `common.fullname`. Deployment selectors are immutable after creation.
 
-`COMING SOON`
+### Roll out Pods when a ConfigMap changes
+
+Replace the conditional annotations block in the Deployment's `spec.template.metadata` with this block. A change to the rendered `templates/configmap.yaml` updates the checksum in the Pod template and triggers a rollout.
+
+```yaml
+      annotations:
+        checksum/config: {{ include "common.mixins.template.checksum" (list $ "/configmap.yaml") | quote }}
+        {{- with (include "common.annotations" (dict "context" $ "extra" .Values.podAnnotations)) }}
+        {{- . | nindent 8 }}
+        {{- end }}
+```
+
+### Reference an existing Secret
+
+The helper chooses the existing Secret when the name and the mapping for the requested key are present. Otherwise, it uses the generated name and the original key.
+
+```yaml
+# values.yaml
+auth:
+  existingSecret:
+    name: app-credentials
+    keys:
+      password: db-password
+```
+
+Add this `env` block to the example container. Rendered with the example values, `DB_PASSWORD` reads `db-password` from `app-credentials`.
+
+```yaml
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  {{- $auth := default dict .Values.auth }}
+                  {{- $name := printf "%s-auth" (include "common.fullname" .) }}
+                  {{- include "common.mixins.secretRef" (dict "secretName" $name "contextRef" $auth.existingSecret "key" "password") | nindent 18 }}
+```
+
+## Helper reference
+
+### Names, labels and capabilities
+
+| Helper | Input and result |
+| --- | --- |
+| `common.name`, `common.fullname` | Chart context. Return the resource name, honoring `nameOverride` or `fullnameOverride`. |
+| `common.namespace`, `common.clusterDomain` | Chart context. Return the configured namespace or DNS cluster domain. |
+| `common.chart` | Chart context. Return the name and version for the `helm.sh/chart` label. |
+| `common.labels.defaults`, `common.labels.selector` | Chart context. Return default metadata labels or stable selector labels. |
+| `common.labels`, `common.annotations` | Chart context or a dictionary with `context` and `extra`. Return merged metadata. |
+| `common.serviceAccountName` | Chart context. Use `serviceAccount.name`, the fullname when `serviceAccount.create` is enabled, or `default`. |
+| `common.capabilities.kubeVersion` | Chart context. Precedence is `global.kubeVersion`, `kubeVersion`, then Helm's Kubernetes version. |
+| `common.capabilities.ingress.apiVersion`, `common.capabilities.hpa.apiVersion`, `common.capabilities.pdb.apiVersion` | Chart context. Select the API version based on the effective Kubernetes version. |
+| `common.compatibility.isOpenShift` | Chart context. Return `true` when the OpenShift security API is available, or an empty string. |
+
+### Images and mixins
+
+| Helper | Input and result |
+| --- | --- |
+| `common.images.image` | `dict "image" .Values.image "context" $`. Build a reference from `registry`, `repository`, `tag` and `digest`. `global.imageRegistry` overrides `registry`, a digest takes precedence over a tag, and `appVersion` supplies the default tag. |
+| `common.images.pullSecrets` | `dict "images" (list .Values.image) "context" $`. Combine and deduplicate `global.imagePullSecrets`, `imagePullSecrets` and each image's `pullSecrets`. Each list accepts names or objects with a `name` field. |
+| `common.mixins.tpl` | `dict "value" $value "context" $`. Render a string or YAML-serialized value in the chart context. |
+| `common.mixins.metadata.merge` | `dict "context" $ "sources" (list $global $local $resource)`. Render metadata sources and merge them with later sources taking precedence. |
+| `common.mixins.merge-map` | List of maps or YAML map strings. Deep-merge with earlier non-empty entries taking precedence. |
+| `common.mixins.create-name` | String or list of name parts. Return a name truncated to 63 characters. |
+| `common.mixins.dotify` | Map to flatten into dot-separated keys. Lists become JSON strings. |
+| `common.mixins.template.checksum`, `common.mixins.template.checksum.map` | `list $ "/configmap.yaml"`. Return the rendered template's SHA-256 hash or a checksum annotation map. |
+| `common.mixins.secretRef`, `common.mixins.secretRef.name`, `common.mixins.secretRef.key` | Dictionary with `secretName`, `key` and optional `contextRef`. Resolve the full Secret reference, its name or its key. |
