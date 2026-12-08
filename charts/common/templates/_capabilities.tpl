@@ -1,10 +1,10 @@
 {{/*
-Return the Kubernetes version. Precedence is global override, chart override, then Helm capability.
+Return the Kubernetes version. Precedence is chart override, global override, then Helm capability.
 Usage: include "common.capabilities.kubeVersion" .
 */}}
 {{- define "common.capabilities.kubeVersion" -}}
     {{- $global := default dict .Values.global -}}
-    {{- default (default .Capabilities.KubeVersion.Version .Values.kubeVersion) $global.kubeVersion -}}
+    {{- default (default .Capabilities.KubeVersion.Version $global.kubeVersion) .Values.kubeVersion -}}
 {{- end -}}
 
 {{/*

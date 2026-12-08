@@ -3,7 +3,7 @@ Return the chart name with the optional nameOverride.
 Usage: include "common.name" .
 */}}
 {{- define "common.name" -}}
-    {{- include "common.mixins.create-name" (default .Chart.Name .Values.nameOverride) -}}
+    {{- include "common.mixins.names.create" (default .Chart.Name .Values.nameOverride) -}}
 {{- end -}}
 
 {{/*
@@ -13,13 +13,13 @@ Usage: include "common.fullname" .
 */}}
 {{- define "common.fullname" -}}
     {{- if .Values.fullnameOverride -}}
-        {{- include "common.mixins.create-name" .Values.fullnameOverride -}}
+        {{- include "common.mixins.names.create" .Values.fullnameOverride -}}
     {{- else -}}
         {{- $name := include "common.name" . -}}
         {{- if contains $name .Release.Name -}}
-            {{- include "common.mixins.create-name" .Release.Name -}}
+            {{- include "common.mixins.names.create" .Release.Name -}}
         {{- else -}}
-            {{- include "common.mixins.create-name" (list .Release.Name $name) -}}
+            {{- include "common.mixins.names.create" (list .Release.Name $name) -}}
         {{- end -}}
     {{- end -}}
 {{- end -}}
@@ -41,9 +41,10 @@ Usage: include "common.namespace" .
 {{- end -}}
 
 {{/*
-Return the configured DNS cluster domain or cluster.local.
+Return the global or chart DNS cluster domain, falling back to cluster.local.
 Usage: include "common.clusterDomain" .
 */}}
 {{- define "common.clusterDomain" -}}
-    {{- default "cluster.local" .Values.clusterDomain -}}
+    {{- $global := default dict .Values.global -}}
+    {{- default (default "cluster.local" .Values.clusterDomain) $global.clusterDomain -}}
 {{- end -}}

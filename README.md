@@ -28,12 +28,12 @@ Each source is rendered with the consumer chart's root context before it is merg
 
 | Priority | Labels | Annotations |
 | --- | --- | --- |
-| 1 (lowest) | `common.labels.defaults` | |
+| 1 (lowest) | `common.labels.defaults` | `common.annotations.defaults` |
 | 2 | `global.commonLabels` | `global.commonAnnotations` |
 | 3 | `commonLabels` | `commonAnnotations` |
 | 4 (highest) | Resource labels passed as `extra` | Resource annotations passed as `extra` |
 
-The highest-priority source wins when two keys become identical after rendering. This includes an explicit empty string.
+The highest-priority source wins when two keys become identical after rendering. This includes an explicit empty string. The default annotations record the Helm release name and namespace.
 
 ### Example values.yaml
 
@@ -160,6 +160,38 @@ Add this `env` block to the example container. Rendered with the example values,
                   {{- include "common.mixins.secretRef" (dict "secretName" $name "contextRef" $auth.existingSecret "key" "password") | nindent 18 }}
 ```
 
+## Service DNS, list merging and validation
+
+Use the Service DNS helper with a Service name and the chart context. The helper uses `namespaceOverride` or the release namespace. For the DNS domain, `global.clusterDomain` takes precedence over `clusterDomain` and the fallback is `cluster.local`.
+
+```gotemplate
+DATABASE_HOST: {{ include "common.service.dns" (list $ "database") | quote }}
+```
+
+With a release in namespace `apps` and the default domain, this renders `database.apps.svc.cluster.local`.
+
+Merge named entries from a shared list and a chart-specific list with `common.mixins.merge-by-key`. The last entry with a given name replaces the whole earlier entry and keeps its position. The example renders `LOG_LEVEL=debug` followed by `LOG_FORMAT=json`.
+
+```gotemplate
+{{- $defaults := list (dict "name" "LOG_LEVEL" "value" "info") (dict "name" "LOG_FORMAT" "value" "json") }}
+{{- $overrides := list (dict "name" "LOG_LEVEL" "value" "debug") }}
+env:
+  {{- include "common.mixins.merge-by-key" (dict "key" "name" "items" (list $defaults $overrides)) | nindent 2 }}
+```
+
+To sort a list of maps by a field, pass the list and the field name. Equal values retain their original order.
+
+```gotemplate
+{{- $sorted := include "common.mixins.transform.sortByKey" (list .Values.extraEnv "name") | fromYamlArray }}
+```
+
+Validate optional values at the top of a template. An omitted value passes the type check. A supplied value of the wrong kind fails even if it is empty, zero, or false.
+
+```gotemplate
+{{- include "common.validate.type.slice" .Values.extraEnv }}
+{{- include "common.validate.type.map" .Values.image }}
+```
+
 ## Helper reference
 
 ### Names, labels and capabilities
@@ -172,9 +204,13 @@ Add this `env` block to the example container. Rendered with the example values,
 | `common.labels.defaults`, `common.labels.selector` | Chart context. Return default metadata labels or stable selector labels. |
 | `common.labels`, `common.annotations` | Chart context or a dictionary with `context` and `extra`. Return merged metadata. |
 | `common.serviceAccountName` | Chart context. Use `serviceAccount.name`, the fullname when `serviceAccount.create` is enabled, or `default`. |
-| `common.capabilities.kubeVersion` | Chart context. Precedence is `global.kubeVersion`, `kubeVersion`, then Helm's Kubernetes version. |
+| `common.capabilities.kubeVersion` | Chart context. Precedence is `kubeVersion`, `global.kubeVersion`, then Helm's Kubernetes version. |
 | `common.capabilities.ingress.apiVersion`, `common.capabilities.hpa.apiVersion`, `common.capabilities.pdb.apiVersion` | Chart context. Select the API version based on the effective Kubernetes version. |
 | `common.compatibility.isOpenShift` | Chart context. Return `true` when the OpenShift security API is available, or an empty string. |
+| `common.annotations.defaults` | Chart context. Return Helm release ownership annotations. |
+| `common.service.dns` | `list $ "my-service"`. Return the Service's fully qualified DNS name. |
+| `common.validate.type` | `list "kind" $value`. Validate a supplied value. Shortcuts are available under `common.validate.type.*` for `map`, `slice`, `string`, `int`, `int64`, `float64`, and `bool`. |
+| `common.validate.required` | Value to check. Fail if the value is empty. |
 
 ### Images and mixins
 
@@ -184,8 +220,12 @@ Add this `env` block to the example container. Rendered with the example values,
 | `common.images.pullSecrets` | `dict "images" (list .Values.image) "context" $`. Combine and deduplicate `global.imagePullSecrets`, `imagePullSecrets` and each image's `pullSecrets`. Each list accepts names or objects with a `name` field. |
 | `common.mixins.tpl` | `dict "value" $value "context" $`. Render a string or YAML-serialized value in the chart context. |
 | `common.mixins.metadata.merge` | `dict "context" $ "sources" (list $global $local $resource)`. Render metadata sources and merge them with later sources taking precedence. |
-| `common.mixins.merge-map` | List of maps or YAML map strings. Deep-merge with earlier non-empty entries taking precedence. |
-| `common.mixins.create-name` | String or list of name parts. Return a name truncated to 63 characters. |
+| `common.mixins.merge`, `common.mixins.merge-map` | List of maps or YAML map strings. Deep-merge with earlier non-empty entries taking precedence. |
+| `common.mixins.names.create`, `common.mixins.create-name` | String or list of name parts. Return a name truncated to 63 characters. |
 | `common.mixins.dotify` | Map to flatten into dot-separated keys. Lists become JSON strings. |
-| `common.mixins.template.checksum`, `common.mixins.template.checksum.map` | `list $ "/configmap.yaml"`. Return the rendered template's SHA-256 hash or a checksum annotation map. |
+| `common.mixins.template.checksum`, `common.mixins.template.checksum.map` | `list $ "/configmap.yaml"`. Return the trimmed template output's SHA-256 hash or an annotation map with a `checksum/<template>` key. A blank template yields an empty string or map. |
 | `common.mixins.secretRef`, `common.mixins.secretRef.name`, `common.mixins.secretRef.key` | Dictionary with `secretName`, `key` and optional `contextRef`. Resolve the full Secret reference, its name or its key. |
+| `common.mixins.merge-by-key` | `dict "key" "name" "items" (list $defaults $overrides)`. Merge entries by a string field, replacing duplicate entries in their original position. |
+| `common.mixins.transform.sortByKey` | `list $items "name"`. Stably sort maps by the selected scalar field's string representation. |
+| `common.mixins.secret.create` | Dictionary with optional `context`, `keys`, and `values`. Return `true` when a managed Secret is needed. A key mapped to a named existing Secret or explicitly assigned an empty value needs no managed entry. |
+| `common.mixins.secret.name`, `common.mixins.secret.key` | Dictionary with existing Secret `context` and logical `key`. Use `secretName` and optional `secretKey` as managed fallbacks. |

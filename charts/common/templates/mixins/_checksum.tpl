@@ -1,23 +1,29 @@
 {{/*
-Return the SHA-256 checksum of a rendered template in the calling chart.
+Hash a rendered template from the calling chart with SHA-256.
+Return an empty string when the rendered template is empty or whitespace.
 Usage: include "common.mixins.template.checksum" (list $ "/configmap.yaml")
 */}}
 {{- define "common.mixins.template.checksum" -}}
     {{- $root := index . 0 -}}
-    {{- $template := trimPrefix "/" (index . 1) -}}
-    {{- include (printf "%s/%s" $root.Template.BasePath $template) $root | sha256sum -}}
+    {{- $template := trimAll "/" (index . 1) -}}
+    {{- with (include (printf "%s/%s" $root.Template.BasePath $template) $root | trim) -}}
+        {{- sha256sum . -}}
+    {{- end -}}
 {{- end -}}
 
 {{/*
-Return a checksum annotation map for a rendered template in the calling chart.
+Return a checksum annotation map with a checksum/<template> key.
 Usage: include "common.mixins.template.checksum.map" (list $ "/configmap.yaml")
 */}}
 {{- define "common.mixins.template.checksum.map" -}}
-    {{- $template := printf "/%s" (trimPrefix "/" (index . 1)) -}}
-    {{- $key := printf "checksum%s" ($template | replace "/" "_" | replace "." "-") -}}
-    {{- $key = regexReplaceAll "[^A-Za-z0-9_-]" $key "_" | trimAll "_-" -}}
-    {{- if gt (len $key) 63 -}}
-        {{- $key = printf "%s-%s" (trunc 50 $key) (sha256sum $template | trunc 12) -}}
+    {{- $template := trimAll "/" (index . 1) -}}
+    {{- $result := dict -}}
+    {{- with (include "common.mixins.template.checksum" .) -}}
+        {{- $key := regexReplaceAll "[^A-Za-z0-9_-]" ($template | replace "/" "_" | replace "." "_") "_" | trimAll "_-" -}}
+        {{- if or (not $key) (gt (len $key) 63) -}}
+            {{- $key = printf "template-%s" (sha256sum $template | trunc 32) -}}
+        {{- end -}}
+        {{- $_ := set $result (printf "checksum/%s" $key) . -}}
     {{- end -}}
-    {{- dict (printf "helm.sh/%s" $key) (include "common.mixins.template.checksum" .) | toYaml -}}
+    {{- toYaml $result -}}
 {{- end -}}
